@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sentiment Studio – History</title>
+    <style>
+        /* ---------- RESET & BASE (same as index) ---------- */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #F8F6F0;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            color: #2C2825;
+            padding: 2rem;
+            line-height: 1.4;
+        }
+
+        @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600&family=JetBrains+Mono:wght@400;500&family=Satoshi:wght@400;500;700&display=swap');
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: #FDFBF7;
+            border: 1px solid #E5DFD3;
+            border-radius: 8px;
+            padding: 2rem;
+        }
+
+        h1 {
+            font-family: 'Satoshi', 'Inter', sans-serif;
+            font-weight: 600;
+            font-size: 2rem;
+            color: #2C2825;
+            margin-bottom: 0.25rem;
+        }
+        .subhead {
+            font-size: 0.9rem;
+            color: #716B64;
+            margin-bottom: 2rem;
+            border-left: 2px solid #D1B17E;
+            padding-left: 0.75rem;
+        }
+
+        /* search box – matches input style */
+        .search-box {
+            width: 100%;
+            background: #FDFBF7;
+            border: 1px solid #E5DFD3;
+            border-top-left-radius: 0px;
+            border-bottom-right-radius: 8px;
+            border-top-right-radius: 8px;
+            border-bottom-left-radius: 8px;
+            padding: 0.75rem 1rem;
+            font-family: 'Inter', monospace;
+            font-size: 0.95rem;
+            color: #2C2825;
+            margin-bottom: 2rem;
+            transition: border 0.15s;
+        }
+        .search-box:focus {
+            outline: none;
+            border-color: #B4654A;
+            box-shadow: inset 0 0 0 1px #B4654A, 0 0 0 1px #B4654A;
+        }
+        .search-box::placeholder {
+            color: #C6BFB3;
+            font-style: italic;
+        }
+
+        /* analysis list – styled like recent requests but full width */
+        .analysis-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+        .analysis-item {
+            border-bottom: 1px solid #EFEBE2;
+            padding: 1rem 0;
+            transition: background 0.1s;
+        }
+        .analysis-item:hover {
+            background: repeating-linear-gradient(45deg, #FAF7F0, #FAF7F0 4px, #F8F4EA 4px, #F8F4EA 8px);
+            padding-left: 0.5rem;
+        }
+        .analysis-text {
+            font-weight: 500;
+            font-family: 'Inter', sans-serif;
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+            color: #2C2825;
+        }
+        .analysis-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            align-items: baseline;
+            font-size: 0.75rem;
+        }
+        .sentiment-badge {
+            font-weight: 600;
+            padding: 0.2rem 0.6rem;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+        }
+        .sentiment-positive {
+            background: #2D5D5C;
+            color: #FDFBF7;
+        }
+        .sentiment-negative {
+            background: #C45A4A;
+            color: #FDFBF7;
+        }
+        .timestamp {
+            font-family: 'JetBrains Mono', monospace;
+            color: #9A9082;
+        }
+        .no-results {
+            text-align: center;
+            color: #A39A8E;
+            padding: 2rem;
+            font-style: italic;
+        }
+
+        .back-link {
+            display: inline-block;
+            margin-bottom: 1rem;
+            color: #2D5D5C;
+            text-decoration: none;
+            border-bottom: 1px dotted #D1B17E;
+            font-family: 'Satoshi', sans-serif;
+            font-size: 0.9rem;
+        }
+        .back-link:hover {
+            color: #B4654A;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Analysis history</h1>
+    <div class="subhead">All past requests – search by text or sentiment</div>
+
+    <a href="/" class="back-link">← back to playground</a>
+
+    <input type="text" id="searchInput" class="search-box" placeholder="Search (e.g., positive, love, terrible) ..." value="{{ search }}">
+
+
+    <ul id="historyList" class="analysis-list">
+        <li class="no-results">Loading history...</li>
+    </ul>
+</div>
+
+<script>
+    const searchInput = document.getElementById('searchInput');
+
+    async function loadAnalyses(searchTerm = '') {
+        const url = searchTerm ? `/api/analyses?search=${encodeURIComponent(searchTerm)}` : '/api/analyses';
+        try {
+            const res = await fetch(url);
+            const data = await res.json();
+            renderList(data);
+        } catch (err) {
+            document.getElementById('historyList').innerHTML = '<li class="no-results">Failed to load history</li>';
+        }
+    }
+
+    function renderList(analyses) {
+        const listElem = document.getElementById('historyList');
+        if (!analyses.length) {
+            listElem.innerHTML = '<li class="no-results">No analyses found.</li>';
+            return;
+        }
+        let html = '';
+        for (const a of analyses) {
+            const sentimentClass = a.sentiment === 'positive' ? 'sentiment-positive' : 'sentiment-negative';
+            const badgeLabel = a.sentiment.toUpperCase();
+            html += `
+                <li class="analysis-item">
+                    <div class="analysis-text">“${escapeHtml(a.text)}”</div>
+                    <div class="analysis-meta">
+                        <span class="sentiment-badge ${sentimentClass}">${badgeLabel}</span>
+                        <span class="timestamp">${new Date(a.timestamp).toLocaleString()}</span>
+                    </div>
+                </li>
+            `;
+        }
+        listElem.innerHTML = html;
+    }
+
+    function escapeHtml(str) {
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    searchInput.addEventListener('input', (e) => {
+        const term = e.target.value.trim();
+        loadAnalyses(term);
+    });
+
+    // initial load
+    const initialSearch = searchInput.value;
+    loadAnalyses(initialSearch);
+</script>
+</body>
+</html>

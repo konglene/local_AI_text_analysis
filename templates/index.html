@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI text analyzer</title>
+    <style>
+        /* ---------- RESET & BASE ---------- */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #F8F6F0;
+            /* subtle paper grain (noise) */
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            color: #2C2825;
+            padding: 2rem;
+            line-height: 1.4;
+        }
+
+        /* custom fonts – we load them from CDN but with fallbacks */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600&family=JetBrains+Mono:wght@400;500&family=Satoshi:wght@400;500;700&display=swap');
+
+        /* main container – two columns */
+        .app {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2rem;
+        }
+
+        /* left column – playground */
+        .playground {
+            flex: 1.2;
+            min-width: 280px;
+        }
+
+        /* right column – dashboard */
+        .dashboard {
+            flex: 0.9;
+            min-width: 280px;
+        }
+
+        /* cards & surfaces – no shadows, only borders */
+        .card {
+            background: #FDFBF7;
+            border: 1px solid #E5DFD3;
+            border-radius: 8px;
+            padding: 1.5rem;
+            transition: border-color 0.2s ease;
+        }
+        .card:hover {
+            border-color: #B4654A;
+        }
+
+        /* headings – satoshi for character */
+        h1, h2, h3, .label-sans {
+            font-family: 'Satoshi', 'Inter', sans-serif;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+        }
+        h1 {
+            font-size: 2rem;
+            color: #2C2825;
+            margin-bottom: 0.25rem;
+        }
+        .subhead {
+            font-size: 0.9rem;
+            color: #716B64;
+            margin-bottom: 2rem;
+            border-left: 2px solid #D1B17E;
+            padding-left: 0.75rem;
+        }
+        h2 {
+            font-size: 1.25rem;
+            margin-bottom: 1.25rem;
+            display: inline-block;
+            border-bottom: 2px solid #B4654A;
+            padding-bottom: 4px;
+        }
+        .label-sans {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #716B64;
+            font-weight: 500;
+        }
+
+        /* textarea – quirky rounding */
+        textarea {
+            width: 100%;
+            background: #FDFBF7;
+            border: 1px solid #E5DFD3;
+            border-top-left-radius: 0px;
+            border-bottom-right-radius: 8px;
+            border-top-right-radius: 8px;
+            border-bottom-left-radius: 8px;
+            padding: 1rem;
+            font-family: 'Inter', monospace;
+            font-size: 0.95rem;
+            color: #2C2825;
+            resize: vertical;
+            transition: border 0.15s;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #B4654A;
+            /* double border effect */
+            box-shadow: inset 0 0 0 1px #B4654A, 0 0 0 1px #B4654A;
+        }
+        textarea::placeholder {
+            color: #C6BFB3;
+            font-style: italic;
+        }
+
+        /* slider (range) – custom, no glow */
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type="range"]:focus {
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 2px;
+            background: #E5DFD3;
+            border: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #B4654A;
+            border: none;
+            border-radius: 0px;
+            margin-top: -5px;
+            cursor: pointer;
+        }
+        input[type="range"]:focus::-webkit-slider-runnable-track {
+            background: #D1B17E;
+        }
+
+        /* buttons – terracotta, no shadows */
+        button {
+            background: transparent;
+            border: 1px solid #B4654A;
+            padding: 0.5rem 1.2rem;
+            font-family: 'Satoshi', sans-serif;
+            font-weight: 500;
+            font-size: 0.85rem;
+            color: #B4654A;
+            cursor: pointer;
+            transition: all 0.15s;
+            border-radius: 20px;
+        }
+        button.primary {
+            background: #B4654A;
+            color: #FDFBF7;
+            border: none;
+        }
+        button.primary:hover {
+            background: #9e5540;
+        }
+        button:hover {
+            background: #F0EBE2;
+        }
+
+        /* metrics row */
+        .metrics-row {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+        }
+        .metric-card {
+            flex: 1;
+            background: transparent;
+            border: 1px solid #E5DFD3;
+            padding: 1rem;
+            text-align: center;
+        }
+        .metric-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 2rem;
+            font-weight: 500;
+            color: #2D5D5C;
+            line-height: 1.2;
+        }
+        .metric-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #716B64;
+        }
+        .trend {
+            font-size: 0.7rem;
+            color: #D1B17E;
+            margin-top: 4px;
+        }
+
+        /* chart container – simple bar chart */
+        .chart-container {
+            margin: 1.5rem 0;
+        }
+        .bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            height: 100px;
+            margin: 0.5rem 0;
+        }
+        .bar {
+            flex: 1;
+            background: #2D5D5C;
+            width: 100%;
+            transition: height 0.2s;
+        }
+        .bar-labels {
+            display: flex;
+            justify-content: space-between;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.6rem;
+            color: #A39A8E;
+        }
+
+        /* recent requests – each as a separate row, border-bottom */
+        .request-list {
+            margin-top: 1rem;
+        }
+        .request-item {
+            border-bottom: 1px solid #EFEBE2;
+            padding: 0.75rem 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            transition: background 0.1s;
+        }
+        .request-item:hover {
+            background: repeating-linear-gradient(45deg, #FAF7F0, #FAF7F0 4px, #F8F4EA 4px, #F8F4EA 8px);
+        }
+        .request-time {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            color: #9A9082;
+            width: 80px;
+        }
+        .request-text {
+            flex: 1;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sentiment-badge {
+            font-weight: 600;
+            font-size: 0.75rem;
+        }
+        .sentiment-positive { color: #2D5D5C; }
+        .sentiment-negative { color: #C45A4A; }
+
+        /* copy button morph */
+        .copy-btn {
+            background: none;
+            border: 1px solid #E5DFD3;
+            font-size: 0.7rem;
+            padding: 0.2rem 0.6rem;
+            margin-left: 0.5rem;
+            border-radius: 12px;
+        }
+        .copy-btn.copied {
+            background: #2D5D5C;
+            border-color: #2D5D5C;
+            color: #FDFBF7;
+        }
+
+        /* loading dots */
+        .loading-dots::after {
+            content: '...';
+            animation: dots 1.2s steps(3, end) infinite;
+            display: inline-block;
+            width: 24px;
+            text-align: left;
+        }
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+
+        /* utility */
+        .mt-4 { margin-top: 1.5rem; }
+        .flex-between { display: flex; justify-content: space-between; align-items: center; }
+        .witty-message { font-size: 0.7rem; color: #D1B17E; font-style: italic; margin-top: 0.5rem; }
+        hr { border: none; border-top: 1px dashed #D1B17E; margin: 1rem 0; }
+        a { color: #2D5D5C; text-decoration: none; border-bottom: 1px dotted #D1B17E; }
+        a:hover { color: #B4654A; }
+    </style>
+</head>
+<body>
+<div class="app">
+    <!-- LEFT: PLAYGROUND -->
+    <div class="playground">
+        <div class="card">
+            <h1>AI text analyzer</h1>
+            <div class="subhead">API testing playground</div>
+
+            <!-- parameters (minimal) -->
+            <div class="flex-between">
+                <span class="label-sans">Model · DistilBERT (SST-2)</span>
+                <label style="display: flex; gap: 0.5rem; align-items: center;">
+                    <span class="label-sans">Store result</span>
+                    <input type="checkbox" id="storeCheckbox" checked style="accent-color: #B4654A;">
+                </label>
+            </div>
+            <!-- slider placeholder (temperature not used but for design) -->
+            <div style="margin: 1rem 0;">
+                <div class="flex-between"><span class="label-sans">Creativity (temperature)</span><span id="tempVal" class="label-sans">0.7</span></div>
+                <input type="range" id="tempSlider" min="0" max="1" step="0.05" value="0.7">
+            </div>
+
+            <!-- text input -->
+            <textarea id="inputText" rows="5" placeholder="Write a sentence, or paste a paragraph...&#10;e.g., “This product is surprisingly good” or “I’m disappointed.”"></textarea>
+            <div class="flex-between mt-4" style="margin-top: 0.75rem;">
+                <div><span class="label-sans" id="charCounter">0 characters</span></div>
+                <button id="analyzeBtn" class="primary">Analyze</button>
+            </div>
+
+            <!-- output panel -->
+            <div id="outputPanel" style="margin-top: 1.5rem; border-top: 1px dashed #D1B17E; padding-top: 1rem;">
+                <div class="flex-between">
+                    <span class="label-sans">Result</span>
+                    <button id="copyResultBtn" class="copy-btn" style="display: none;">Copy</button>
+                </div>
+                <div id="resultContent" style="margin-top: 0.5rem; font-size: 1rem; min-height: 70px;">
+                    <span style="color: #A39A8E;">— analysis will appear here —</span>
+                </div>
+                <div id="loadingMessage" class="witty-message"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT: DASHBOARD -->
+    <div class="dashboard">
+        <div class="card">
+            <h2>Live metrics</h2>
+
+            <!-- metric cards -->
+            <div class="metrics-row">
+                <div class="metric-card">
+                    <div class="metric-value" id="totalCalls">0</div>
+                    <div class="metric-label">API calls</div>
+                    <div class="trend" id="callTrend">—</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="totalTokens">0</div>
+                    <div class="metric-label">Tokens consumed</div>
+                    <div class="trend" id="tokenTrend">—</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="avgResponse">—</div>
+                    <div class="metric-label">Avg. response (ms)</div>
+                    <div class="trend" id="rtTrend">—</div>
+                </div>
+            </div>
+
+            <!-- response time chart (simple bar chart) -->
+            <div>
+                <div class="flex-between"><span class="label-sans">Last 10 response times (ms)</span><span class="label-sans" style="color:#D1B17E;">chunky, no smoothing</span></div>
+                <div class="chart-container">
+                    <div id="barChart" class="bars"></div>
+                    <div id="barLabels" class="bar-labels"></div>
+                </div>
+            </div>
+
+            <hr>
+
+            <!-- recent requests -->
+            <div class="flex-between">
+                <span class="label-sans">Recent requests</span>
+                <a href="/history">view all →</a>
+            </div>
+            <div id="recentRequests" class="request-list">
+                <div class="request-item"><span style="color:#A39A8E;">— loading history —</span></div>
+            </div>
+            <!-- system status (tiny) -->
+            <div style="margin-top: 1rem; font-size: 0.7rem; border-top: 1px solid #EFEBE2; padding-top: 0.75rem; display: flex; gap: 1rem;">
+                <span>CPU <span id="cpuStat">—</span>%</span>
+                <span>RAM <span id="ramStat">—</span>%</span>
+                <span>DB <span id="dbStat">—</span></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ---------- Global state ----------
+    let callHistory = [];        // store { timestamp, responseTimeMs, tokens, text, sentiment }
+    let totalCallsCount = 0;
+    let totalTokensSum = 0;
+    let responseTimes = [];      // last 10 response times in ms
+
+    // Load persisted metrics from localStorage
+    function loadMetrics() {
+        const stored = localStorage.getItem('sentimentMetrics');
+        if (stored) {
+            try {
+                const data = JSON.parse(stored);
+                totalCallsCount = data.totalCalls || 0;
+                totalTokensSum = data.totalTokens || 0;
+                responseTimes = data.responseTimes || [];
+                callHistory = data.callHistory || [];
+                updateUI();
+            } catch(e) {}
+        }
+        // also initial fetch from /api/analyses to get total entries? we'll sync
+        fetch('/api/analyses')
+            .then(r => r.json())
+            .then(analyses => {
+                if (analyses.length > totalCallsCount) {
+                    totalCallsCount = analyses.length;
+                    updateUI();
+                    saveMetrics();
+                }
+            })
+            .catch(console.warn);
+    }
+
+    function saveMetrics() {
+        localStorage.setItem('sentimentMetrics', JSON.stringify({
+            totalCalls: totalCallsCount,
+            totalTokens: totalTokensSum,
+            responseTimes: responseTimes,
+            callHistory: callHistory
+        }));
+    }
+
+    function updateUI() {
+        document.getElementById('totalCalls').innerText = totalCallsCount;
+        document.getElementById('totalTokens').innerText = totalTokensSum;
+        const avg = responseTimes.length ? Math.round(responseTimes.reduce((a,b)=>a+b,0)/responseTimes.length) : 0;
+        document.getElementById('avgResponse').innerText = avg ? `${avg} ms` : '—';
+        renderBarChart();
+        renderRecentRequests();
+        // trends (quick mock)
+        document.getElementById('callTrend').innerHTML = totalCallsCount > 0 ? `+${Math.floor(Math.random()*20)}% last hour` : '—';
+        document.getElementById('tokenTrend').innerHTML = totalTokensSum > 0 ? `≈ ${Math.floor(totalTokensSum*0.1)}/hr` : '—';
+        document.getElementById('rtTrend').innerHTML = avg > 0 && responseTimes.length>1 ? (responseTimes[responseTimes.length-1] < responseTimes[0] ? '↓ faster' : 'stable') : '—';
+    }
+
+    function addResponseTime(ms, text, sentiment) {
+        responseTimes.push(ms);
+        if (responseTimes.length > 10) responseTimes.shift();
+        const tokens = Math.ceil(text.length / 4);  // rough estimate
+        totalTokensSum += tokens;
+        totalCallsCount++;
+        callHistory.unshift({ timestamp: new Date().toISOString(), responseTime: ms, tokens, text, sentiment });
+        if (callHistory.length > 20) callHistory.pop();
+        updateUI();
+        saveMetrics();
+    }
+
+    function renderBarChart() {
+        const container = document.getElementById('barChart');
+        const labelsDiv = document.getElementById('barLabels');
+        if (!responseTimes.length) {
+            container.innerHTML = '<div style="height:100px; display:flex; align-items:center; justify-content:center; color:#C6BFB3;">no data yet</div>';
+            labelsDiv.innerHTML = '';
+            return;
+        }
+        const maxRt = Math.max(...responseTimes, 1);
+        container.innerHTML = '';
+        responseTimes.forEach(rt => {
+            const barHeight = (rt / maxRt) * 80; // max 80px
+            const bar = document.createElement('div');
+            bar.className = 'bar';
+            bar.style.height = `${Math.max(4, barHeight)}px`;
+            container.appendChild(bar);
+        });
+        const times = responseTimes.map(rt => `${rt}ms`);
+        labelsDiv.innerHTML = times.map((t,i) => `<span>${i===0? t: ''}</span>`).join('');
+    }
+
+    async function renderRecentRequests() {
+        try {
+            const res = await fetch('/api/analyses');
+            const analyses = await res.json();
+            const recent = analyses.slice(0, 5);
+            const container = document.getElementById('recentRequests');
+            if (!recent.length) {
+                container.innerHTML = '<div class="request-item">No requests yet. Try the playground!</div>';
+                return;
+            }
+            container.innerHTML = recent.map(a => `
+                <div class="request-item">
+                    <span class="request-time">${new Date(a.timestamp).toLocaleTimeString()}</span>
+                    <span class="request-text">“${escapeHtml(a.text.substring(0, 60))}${a.text.length>60?'…':''}”</span>
+                    <span class="sentiment-badge ${a.sentiment === 'positive' ? 'sentiment-positive' : 'sentiment-negative'}">${a.sentiment}</span>
+                </div>
+            `).join('');
+        } catch(e) {
+            document.getElementById('recentRequests').innerHTML = '<div class="request-item">could not load history</div>';
+        }
+    }
+
+    function escapeHtml(str) { return str.replace(/[&<>]/g, function(m){if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; if(m==='>') return '&gt;'; return m;}); }
+
+    // ---------- System stats (live) – fixed endpoint and keys ----------
+    async function updateSystemStats() {
+        try {
+            const res = await fetch('/status');   // corrected endpoint
+            const stats = await res.json();
+            // map the actual keys from /status
+            document.getElementById('cpuStat').innerText = stats.server_cpu_percent !== undefined ? stats.server_cpu_percent : '—';
+            document.getElementById('ramStat').innerText = stats.server_memory_percent !== undefined ? stats.server_memory_percent : '—';
+            const dbElem = document.getElementById('dbStat');
+            if (stats.database_connected === true) {
+                dbElem.innerText = 'up';
+                dbElem.style.color = '#2D5D5C';
+            } else if (stats.database_connected === false) {
+                dbElem.innerText = 'down';
+                dbElem.style.color = '#C45A4A';
+            } else {
+                dbElem.innerText = '—';
+            }
+        } catch(e) {
+            console.warn('stats fetch failed', e);
+            // optionally set a fallback indicator
+            document.getElementById('dbStat').innerText = 'error';
+            document.getElementById('dbStat').style.color = '#C45A4A';
+        }
+    }
+    setInterval(updateSystemStats, 2000);
+    updateSystemStats();
+
+    // ---------- Analyze button ----------
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const inputText = document.getElementById('inputText');
+    const resultDiv = document.getElementById('resultContent');
+    const copyBtn = document.getElementById('copyResultBtn');
+    const loadingMsg = document.getElementById('loadingMessage');
+    const storeCheckbox = document.getElementById('storeCheckbox');
+    const charCounter = document.getElementById('charCounter');
+
+    inputText.addEventListener('input', () => {
+        charCounter.innerText = `${inputText.value.length} characters`;
+    });
+    charCounter.innerText = '0 characters';
+
+    analyzeBtn.onclick = async () => {
+        const text = inputText.value.trim();
+        if (text.length < 3) {
+            resultDiv.innerHTML = '<span style="color:#C45A4A;">Error: text must be at least 3 characters</span>';
+            copyBtn.style.display = 'none';
+            return;
+        }
+        const startTime = performance.now();
+        resultDiv.innerHTML = '<span class="loading-dots">analysing</span>';
+        loadingMsg.innerText = 'waking up neurons...';
+        copyBtn.style.display = 'none';
+        try {
+            const response = await fetch('/api/analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: text })
+            });
+            const endTime = performance.now();
+            const rt = Math.round(endTime - startTime);
+            const data = await response.json();
+            if (response.ok) {
+                const sentimentClass = data.sentiment === 'positive' ? 'sentiment-positive' : 'sentiment-negative';
+                resultDiv.innerHTML = `<strong>${data.sentiment.toUpperCase()}</strong><br>
+                                       <span style="font-size:0.85rem;">“${escapeHtml(data.text)}”</span>
+                                       <div style="font-family: monospace; font-size:0.7rem; margin-top:0.5rem;">${rt} ms</div>`;
+                copyBtn.style.display = 'inline-block';
+                // store metrics
+                addResponseTime(rt, text, data.sentiment);
+                // refresh recent requests
+                renderRecentRequests();
+                // witty message rotation
+                const witty = ["that's a take", "the model feels sure", "no happy‑trick here", "straight from DistilBERT"];
+                loadingMsg.innerText = witty[Math.floor(Math.random() * witty.length)];
+                inputText.value = '';
+                charCounter.innerText = '0 characters';
+            } else {
+                resultDiv.innerHTML = `<span style="color:#C45A4A;">Error: ${data.error || 'API error'}</span>`;
+                copyBtn.style.display = 'none';
+            }
+        } catch(err) {
+            resultDiv.innerHTML = '<span style="color:#C45A4A;">network error – is the backend running?</span>';
+            copyBtn.style.display = 'none';
+        }
+    };
+
+    // Copy result with morph
+    copyBtn.onclick = () => {
+        const resultText = resultDiv.innerText.replace('ms', '').trim();
+        navigator.clipboard.writeText(resultText);
+        copyBtn.innerText = 'Copied!';
+        copyBtn.classList.add('copied');
+        setTimeout(() => {
+            copyBtn.innerText = 'Copy';
+            copyBtn.classList.remove('copied');
+        }, 1500);
+    };
+
+    // temperature slider cosmetic
+    const tempSlider = document.getElementById('tempSlider');
+    const tempVal = document.getElementById('tempVal');
+    tempSlider.oninput = () => { tempVal.innerText = tempSlider.value; };
+
+    // initialisation
+    loadMetrics();
+    renderRecentRequests();
+</script>
+</body>
+</html>
